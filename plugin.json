@@ -1,0 +1,10 @@
+{
+  "name": "autocad-skill",
+  "description": "Real-time Windows COM automation skill for AutoCAD, ZWCAD, and GstarCAD.",
+  "author": {
+    "name": "AetherJie",
+    "url": "https://github.com/AetherJie"
+  },
+  "homepage": "https://github.com/AetherJie/autocad-skill",
+  "repository": "https://github.com/AetherJie/autocad-skill"
+}

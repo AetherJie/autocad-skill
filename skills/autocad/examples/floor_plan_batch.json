@@ -1,0 +1,80 @@
+{
+  "description": "Sample 6000x4000mm room layout drawn in a single UndoMark.",
+  "operations": [
+    {
+      "op": "layer.ensure",
+      "name": "A-WALL",
+      "color": 7
+    },
+    {
+      "op": "layer.ensure",
+      "name": "A-HATCH",
+      "color": 8
+    },
+    {
+      "op": "layer.ensure",
+      "name": "A-DIM",
+      "color": 3
+    },
+    {
+      "op": "layer.ensure",
+      "name": "A-TEXT",
+      "color": 2
+    },
+    {
+      "id": "outer_wall",
+      "op": "draw.rect",
+      "corner1": [0, 0],
+      "corner2": [6000, 4000],
+      "layer": "A-WALL",
+      "width": 200
+    },
+    {
+      "id": "floor_zone",
+      "op": "draw.rect",
+      "corner1": [200, 200],
+      "corner2": [5800, 3800],
+      "layer": "A-WALL"
+    },
+    {
+      "op": "draw.hatch",
+      "boundary_handles": ["$floor_zone"],
+      "pattern": "ANSI31",
+      "scale": 80,
+      "angle": 0,
+      "layer": "A-HATCH"
+    },
+    {
+      "op": "draw.text",
+      "text": "LIVING ROOM (24 m2)",
+      "position": [1900, 1950],
+      "height": 220,
+      "layer": "A-TEXT"
+    },
+    {
+      "op": "draw.dim",
+      "dim_type": "linear",
+      "p1": [0, 0],
+      "p2": [6000, 0],
+      "text_pos": [3000, -500],
+      "angle": 0,
+      "layer": "A-DIM"
+    },
+    {
+      "op": "draw.dim",
+      "dim_type": "linear",
+      "p1": [6000, 0],
+      "p2": [6000, 4000],
+      "text_pos": [6500, 2000],
+      "angle": 90,
+      "layer": "A-DIM"
+    },
+    {
+      "op": "doc.zoom",
+      "mode": "extents"
+    },
+    {
+      "op": "stats"
+    }
+  ]
+}
