@@ -33,7 +33,8 @@ Error (exit code `1`):
 ### `doc`
 
 - `doc info` — returns ProgID, app name, version, active drawing name/path, saved state, active layer, model/paper entity counts.
-- `doc list` — lists open documents.
+- `doc list` — lists open documents (including `full_name`, `saved`, `read_only`, `is_active`).
+- `doc activate` — activates the document selected by `--doc` and brings it to the foreground.
 - `doc new [--template <dwt>]`
 - `doc open --path <dwg> [--read-only]`
 - `doc save`
@@ -53,10 +54,10 @@ Common flags on all draw subcommands: `--layer <name>`, `--color <ACI int>`, `--
 - `draw rect --c1 x1,y1 --c2 x2,y2 [--width <float>] [--linetype <name>]`
 - `draw circle --center x,y[,z] --radius <r> [--linetype <name>]`
 - `draw arc --center x,y[,z] --radius <r> --start-angle <deg> --end-angle <deg> [--linetype <name>]`
-- `draw text --text "..." --pos x,y[,z] [--height 2.5] [--rotation 0]`
+- `draw text --text "..." --pos x,y[,z] [--height 2.5] [--rotation 0] [--align left|center|right|middle|middle-left|middle-center|middle-right] [--style <name>]`
 - `draw mtext --text "..." --pos x,y[,z] [--width 100] [--height <h>] [--rotation 0]`
 - `draw hatch --handles h1,h2 [--pattern SOLID] [--scale 1.0] [--angle 0] [--non-associative]`
-- `draw dim --type <aligned|linear|rotated|radial|diametric> --p1 x,y --p2 x,y [--text-pos x,y] [--angle 0] [--leader-len 10]`
+- `draw dim --type <aligned|linear|rotated|radial|diametric> --p1 x,y --p2 x,y [--text-pos x,y] [--angle 0] [--leader-len 10] [--text-override "%%C22"] [--text-height 3.5] [--arrow-size 2.8] [--precision 0]`
 
 ### `layer`
 
@@ -123,7 +124,7 @@ batch --json '[{"op": "draw.line", "start": [0,0], "end": [100,0]}]'
 Get-Content plan.json | python skills/autocad/scripts/acad_cli.py batch --file -
 ```
 
-Supported `op` values: `draw.line`, `draw.polyline`, `draw.rect`, `draw.circle`, `draw.arc`, `draw.text`, `draw.mtext`, `draw.hatch`, `draw.dim`, `layer.list`, `layer.ensure`, `layer.set_current`, `layer.update`, `query`, `stats`, `modify`, `block.list`, `block.insert`, `block.attrs`, `block.set_attr`, `block.bom`, `doc.info`, `doc.list`, `doc.new`, `doc.open`, `doc.save`, `doc.save_as`, `doc.close`, `doc.zoom`, `doc.regen`, `doc.export_pdf`, `cmd.send`.
+Supported `op` values: `draw.line`, `draw.polyline`, `draw.rect`, `draw.circle`, `draw.arc`, `draw.text`, `draw.mtext`, `draw.hatch`, `draw.dim`, `layer.list`, `layer.ensure`, `layer.set_current`, `layer.update`, `query`, `stats`, `modify`, `block.list`, `block.insert`, `block.attrs`, `block.set_attr`, `block.bom`, `doc.info`, `doc.list`, `doc.activate`, `doc.new`, `doc.open`, `doc.save`, `doc.save_as`, `doc.close`, `doc.zoom`, `doc.regen`, `doc.export_pdf`, `cmd.send`.
 
 #### Handle References (`$ref`)
 

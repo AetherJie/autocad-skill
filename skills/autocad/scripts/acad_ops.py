@@ -133,6 +133,40 @@ def _find_entity_by_handle(conn: CADConnection, handle: str) -> Any:
         raise CADOperationError(f"Entity handle not found: {handle} ({exc})") from exc
 
 
+_BUILTIN_LINETYPES = frozenset({"bylayer", "byblock", "continuous"})
+
+_TEXT_ALIGNMENTS: Dict[str, int] = {
+    "left": 0,           # acAlignmentLeft
+    "center": 1,         # acAlignmentCenter
+    "right": 2,          # acAlignmentRight
+    "middle": 4,         # acAlignmentMiddle
+    "middle-left": 9,    # acAlignmentMiddleLeft
+    "middle-center": 10, # acAlignmentMiddleCenter
+    "middle-right": 11,  # acAlignmentMiddleRight
+}
+
+
+def _ensure_linetype(conn: CADConnection, linetype: str) -> str:
+    """Ensure *linetype* is loaded in the active document, loading from .lin files if needed."""
+    lt_name = str(linetype).strip()
+    if not lt_name or lt_name.lower() in _BUILTIN_LINETYPES:
+        return lt_name
+    linetypes = _safe_getattr(conn.doc, "Linetypes", None)
+    if linetypes is None:
+        return lt_name
+    for item in _iter_space(linetypes):
+        existing = str(_safe_getattr(item, "Name", ""))
+        if existing.lower() == lt_name.lower():
+            return existing
+    for lin_file in ("acadiso.lin", "acad.lin", "zwcadiso.lin", "zwcad.lin"):
+        try:
+            com_retry(lambda f=lin_file: linetypes.Load(lt_name, f))
+            return lt_name
+        except Exception:
+            continue
+    return lt_name
+
+
 def _apply_entity_props(
     entity: Any,
     conn: CADConnection,
@@ -146,7 +180,8 @@ def _apply_entity_props(
     if color is not None:
         com_retry(lambda: setattr(entity, "Color", int(color)))
     if linetype:
-        com_retry(lambda: setattr(entity, "Linetype", linetype))
+        resolved_lt = _ensure_linetype(conn, linetype)
+        com_retry(lambda: setattr(entity, "Linetype", resolved_lt))
 
 
 def _write_csv(path: str | Path, rows: Sequence[Mapping[str, Any]], fieldnames: Sequence[str] | None = None) -> str:
@@ -276,7 +311,8 @@ def _apply_layer_props(
                 layer_obj.Color = int(color)
         com_retry(_set_color)
     if linetype is not None:
-        com_retry(lambda: setattr(layer_obj, "Linetype", linetype))
+        resolved_lt = _ensure_linetype(conn, linetype)
+        com_retry(lambda: setattr(layer_obj, "Linetype", resolved_lt))
     if on is not None:
         com_retry(lambda: setattr(layer_obj, "LayerOn", bool(on)))
     if freeze is not None:
@@ -482,6 +518,8 @@ def draw_text(
     position: Sequence[float],
     height: float = 2.5,
     rotation: float = 0.0,
+    align: str | None = None,
+    style: str | None = None,
     layer: str | None = None,
     color: int | None = None,
     space: str = "model",
@@ -490,7 +528,20 @@ def draw_text(
         raise CADOperationError(f"Text height must be positive, got {height}.")
     ms = conn.get_space(space)
     pos = normalize_point3d(position)
-    ent = com_retry(lambda: ms.AddText(str(text), pt3d(*pos), float(height)))
+    pt = pt3d(*pos)
+    ent = com_retry(lambda: ms.AddText(str(text), pt, float(height)))
+    if style:
+        com_retry(lambda: setattr(ent, "StyleName", str(style)))
+    if align:
+        key = align.strip().lower()
+        if key not in _TEXT_ALIGNMENTS:
+            raise CADOperationError(
+                f"Unsupported text align '{align}'. Expected one of: {', '.join(sorted(_TEXT_ALIGNMENTS))}."
+            )
+        code = _TEXT_ALIGNMENTS[key]
+        com_retry(lambda: setattr(ent, "Alignment", code))
+        if code != 0:
+            com_retry(lambda: setattr(ent, "TextAlignmentPoint", pt3d(*pos)))
     if rotation:
         com_retry(lambda: setattr(ent, "Rotation", math.radians(float(rotation))))
     _apply_entity_props(ent, conn, layer=layer, color=color)
@@ -555,6 +606,10 @@ def draw_dim(
     text_pos: Sequence[float] | None = None,
     angle: float = 0.0,
     leader_len: float = 10.0,
+    text_override: str | None = None,
+    text_height: float | None = None,
+    arrow_size: float | None = None,
+    precision: int | None = None,
     layer: str | None = None,
     color: int | None = None,
     space: str = "model",
@@ -580,14 +635,27 @@ def draw_dim(
         ent = com_retry(
             lambda: ms.AddDimRadial(pt3d(*pt1), pt3d(*pt2), float(leader_len))
         )
+        if text_pos is not None:
+            com_retry(lambda: setattr(ent, "TextPosition", pt3d(*tp)))
     elif kind == "diametric":
         ent = com_retry(
             lambda: ms.AddDimDiametric(pt3d(*pt1), pt3d(*pt2), float(leader_len))
         )
+        if text_pos is not None:
+            com_retry(lambda: setattr(ent, "TextPosition", pt3d(*tp)))
     else:
         raise CADOperationError(
             f"Unsupported dim_type '{dim_type}'. Expected aligned, linear, rotated, radial, or diametric."
         )
+
+    if text_override is not None:
+        com_retry(lambda: setattr(ent, "TextOverride", str(text_override)))
+    if text_height is not None:
+        com_retry(lambda: setattr(ent, "TextHeight", float(text_height)))
+    if arrow_size is not None:
+        com_retry(lambda: setattr(ent, "ArrowheadSize", float(arrow_size)))
+    if precision is not None:
+        com_retry(lambda: setattr(ent, "PrimaryUnitsPrecision", int(precision)))
 
     _apply_entity_props(ent, conn, layer=layer, color=color)
     return _entity_summary(ent)
@@ -736,9 +804,10 @@ def modify_entities(
         linetype = params.get("linetype") or params.get("value")
         if not linetype:
             raise CADOperationError("set-linetype requires 'linetype'.")
+        resolved_lt = _ensure_linetype(conn, str(linetype))
         for ent in targets:
             affected_handles.append(str(_safe_getattr(ent, "Handle", "")))
-            com_retry(lambda e=ent: setattr(e, "Linetype", str(linetype)))
+            com_retry(lambda e=ent: setattr(e, "Linetype", resolved_lt))
     elif act == "move":
         offset = params.get("offset")
         if offset is None:
@@ -986,19 +1055,31 @@ def doc_info(conn: CADConnection) -> Dict[str, Any]:
 
 def doc_list(conn: CADConnection) -> Dict[str, Any]:
     docs = com_retry(lambda: conn.app.Documents)
-    active_name = str(_safe_getattr(conn.doc, "Name", ""))
+    active_full = str(_safe_getattr(conn.doc, "FullName", "")).lower()
+    active_name = str(_safe_getattr(conn.doc, "Name", "")).lower()
     items: List[Dict[str, Any]] = []
     for d in _iter_space(docs):
         name = str(_safe_getattr(d, "Name", ""))
+        full_name = str(_safe_getattr(d, "FullName", ""))
+        if active_full and full_name:
+            is_active = full_name.lower() == active_full
+        else:
+            is_active = name.lower() == active_name and not (active_full or full_name)
         items.append(
             {
                 "name": name,
-                "full_name": str(_safe_getattr(d, "FullName", "")),
+                "full_name": full_name,
                 "saved": bool(_safe_getattr(d, "Saved", True)),
-                "is_active": name.lower() == active_name.lower(),
+                "read_only": bool(_safe_getattr(d, "ReadOnly", False)),
+                "is_active": is_active,
             }
         )
     return {"count": len(items), "documents": items}
+
+
+def doc_activate(conn: CADConnection) -> Dict[str, Any]:
+    com_retry(lambda: conn.doc.Activate())
+    return doc_info(conn)
 
 
 def doc_new(conn: CADConnection, template: str | None = None) -> Dict[str, Any]:
@@ -1020,10 +1101,20 @@ def doc_open(conn: CADConnection, path: str, read_only: bool = False) -> Dict[st
 
 
 def doc_save(conn: CADConnection) -> Dict[str, Any]:
+    name = str(_safe_getattr(conn.doc, "Name", ""))
+    full_name = str(_safe_getattr(conn.doc, "FullName", ""))
+    if bool(_safe_getattr(conn.doc, "ReadOnly", False)):
+        raise CADOperationError(
+            f"Document '{full_name or name}' is read-only. Use 'doc save-as --path <dwg>' to save a writable copy."
+        )
+    if not full_name:
+        raise CADOperationError(
+            f"Document '{name}' has not been saved yet. Use 'doc save-as --path <dwg>' first."
+        )
     com_retry(lambda: conn.doc.Save())
     return {
-        "name": str(_safe_getattr(conn.doc, "Name", "")),
-        "full_name": str(_safe_getattr(conn.doc, "FullName", "")),
+        "name": name,
+        "full_name": full_name,
         "saved": True,
     }
 
@@ -1209,6 +1300,7 @@ _BATCH_DISPATCH: Dict[str, Callable[..., Dict[str, Any]]] = {
     "block.bom": block_bom,
     "doc.info": doc_info,
     "doc.list": doc_list,
+    "doc.activate": doc_activate,
     "doc.new": doc_new,
     "doc.open": doc_open,
     "doc.save": doc_save,

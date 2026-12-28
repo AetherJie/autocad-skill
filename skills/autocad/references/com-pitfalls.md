@@ -71,7 +71,7 @@ Always use the helpers in `autocad_com.py` rather than passing raw Python lists.
 - Escape AutoCAD command prompts carefully (e.g., use `ZOOM E` or
   `(command "_.-PURGE" "_A" "*" "_N")`).
 
-## 7. PDF Export Plotter Names
+## 7. PDF Export Plotter Names & Synchronous Plotting
 
 `doc export-pdf` tries these built-in plotters in order when `--plotter` is not
 provided:
@@ -80,5 +80,38 @@ provided:
 3. `ZWCAD PDF(General Documentation).pc3`
 4. `GstarCAD PDF.pc3`
 
+On AutoCAD 2026+, `BACKGROUNDPLOT` defaults to `2`, which causes `PlotToFile()`
+to return `True` asynchronously without writing the file immediately.
+`doc_export_pdf()` automatically calls `RefreshPlotDeviceInfo()`, sets
+`QuietErrorMode = True`, temporarily sets `BACKGROUNDPLOT = 0` (restored in
+`finally`), and verifies that the PDF file exists on disk.
+
 On localized or customized installations, list your available `.pc3` files and
 pass `--plotter "<name>.pc3"` explicitly.
+
+## 8. Multiple Open Drawings with the Same Filename
+
+If two drawings with the same basename are open (for example, a read-only file
+from a download/chat folder and a writable drawing in `Documents`), passing a
+short `--doc name.dwg` is ambiguous and will raise `CADConnectionError` listing
+all matching full paths. Run `doc list` first (which reports `full_name` and
+`read_only`) and pass the exact full path via `--doc "C:\path\to\file.dwg"`.
+
+Calling `doc save` on a read-only or never-saved drawing raises a clear
+`CADOperationError`; use `doc save-as --path <dwg>` instead.
+
+## 9. Unloaded Linetypes (`CENTER`, `DASHED`, `HIDDEN`)
+
+Assigning a non-continuous linetype (such as `CENTER`) to a layer or entity
+fails in AutoCAD unless that linetype has been loaded into the drawing first.
+`layer ensure`, `layer update`, `draw *`, and `modify --action set-linetype`
+automatically check `doc.Linetypes` and load missing definitions from
+`acadiso.lin` / `acad.lin` (and ZWCAD equivalents).
+
+## 10. PowerShell 5.1 Inline JSON Quoting
+
+Windows PowerShell 5.1 strips unescaped inner double quotes when passing
+arguments to native `python.exe` (e.g., `--attrs '{"ID":"D1"}'` becomes
+`{ID:D1}`). Escape inner quotes as `'{\"ID\":\"D1\"}'` or use `batch --file`
+for complex JSON payloads.
+

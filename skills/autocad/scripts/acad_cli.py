@@ -124,6 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     doc_sub = p_doc.add_subparsers(dest="action", required=True)
     doc_sub.add_parser("info", help="Show active application and document metadata.")
     doc_sub.add_parser("list", help="List open documents.")
+    doc_sub.add_parser("activate", help="Bring the target document (selected via --doc) to the foreground.")
 
     p_doc_new = doc_sub.add_parser("new", help="Create a new drawing.")
     p_doc_new.add_argument("--template", help="Optional .dwt template path.")
@@ -202,6 +203,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_text.add_argument("--pos", required=True, type=_parse_point)
     p_text.add_argument("--height", type=float, default=2.5)
     p_text.add_argument("--rotation", type=float, default=0.0)
+    p_text.add_argument(
+        "--align",
+        choices=("left", "center", "right", "middle", "middle-left", "middle-center", "middle-right"),
+    )
+    p_text.add_argument("--style", help="Text style name (e.g., Standard).")
     _add_common_draw(p_text)
 
     p_mtext = draw_sub.add_parser("mtext", help="Draw multi-line text.")
@@ -227,6 +233,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_dim.add_argument("--text-pos", type=_parse_point)
     p_dim.add_argument("--angle", type=float, default=0.0)
     p_dim.add_argument("--leader-len", type=float, default=10.0)
+    p_dim.add_argument("--text-override", help="Custom dimension label (e.g., '%%%%C22' for Ø22).")
+    p_dim.add_argument("--text-height", type=float)
+    p_dim.add_argument("--arrow-size", type=float)
+    p_dim.add_argument("--precision", type=int)
     _add_common_draw(p_dim)
 
     # ---- layer ----
@@ -352,6 +362,8 @@ def _dispatch(args: argparse.Namespace, conn: CADConnection) -> Any:
             return acad_ops.doc_info(conn)
         if act == "list":
             return acad_ops.doc_list(conn)
+        if act == "activate":
+            return acad_ops.doc_activate(conn)
         if act == "new":
             return acad_ops.doc_new(conn, template=args.template)
         if act == "open":
@@ -422,7 +434,16 @@ def _dispatch(args: argparse.Namespace, conn: CADConnection) -> Any:
                 )
             if act == "text":
                 return acad_ops.draw_text(
-                    conn, args.text, args.pos, height=args.height, rotation=args.rotation, layer=args.layer, color=args.color, space=args.space
+                    conn,
+                    args.text,
+                    args.pos,
+                    height=args.height,
+                    rotation=args.rotation,
+                    align=args.align,
+                    style=args.style,
+                    layer=args.layer,
+                    color=args.color,
+                    space=args.space,
                 )
             if act == "mtext":
                 return acad_ops.draw_mtext(
@@ -458,6 +479,10 @@ def _dispatch(args: argparse.Namespace, conn: CADConnection) -> Any:
                     text_pos=args.text_pos,
                     angle=args.angle,
                     leader_len=args.leader_len,
+                    text_override=args.text_override,
+                    text_height=args.text_height,
+                    arrow_size=args.arrow_size,
+                    precision=args.precision,
                     layer=args.layer,
                     color=args.color,
                     space=args.space,

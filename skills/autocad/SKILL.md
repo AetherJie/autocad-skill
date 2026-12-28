@@ -53,7 +53,7 @@ Automate a live 2D CAD session on Windows through the bundled Python CLI
 
 Run commands via `python skills/autocad/scripts/acad_cli.py [GLOBAL_FLAGS] <group> ...`:
 
-- **Document & View**: `doc info`, `doc list`, `doc new`, `doc open`,
+- **Document & View**: `doc info`, `doc list`, `doc activate`, `doc new`, `doc open`,
   `doc save`, `doc save-as`, `doc close`, `doc zoom --mode extents`,
   `doc regen`, `doc export-pdf --output out.pdf`
 - **2D Drawing**: `draw line`, `draw polyline`, `draw rect`, `draw circle`,
@@ -75,6 +75,9 @@ Global flags: `--progid <ProgID>`, `--launch`, `--doc <name>`, `--no-undo`, `--p
   with broad filters (no `--handles`) or `doc close` without `--save`.
 - **Single-step undo**: Keep undo grouping enabled (do not pass `--no-undo`) so
   the user can press `Ctrl+Z` if a drawing step needs adjustment.
+- **Disambiguate duplicate open drawings**: Run `doc list` when multiple
+  drawings are open and pass the full path to `--doc` whenever two drawings
+  share the same filename (e.g., a read-only copy vs. a writable drawing).
 - **Avoid freezing the active layer**: Switch active layers before calling
   `layer update --freeze true`.
 - **Handle busy states**: If a modal dialog is open inside AutoCAD, COM calls

@@ -183,12 +183,21 @@ class CADConnection:
 
 
 def _select_document(app: Any, doc_name: str | None, launch: bool) -> Any:
-    """Resolve the target Document from *app*."""
+    """Resolve the target Document from *app*.
+
+    Matches full paths first (case-insensitive). When matching by basename
+    ``Name`` and multiple open drawings share the same name (for example, a
+    read-only copy alongside a writable drawing), raises
+    :class:`CADConnectionError` listing each full path so the caller can
+    disambiguate with ``--doc <full_path>``.
+    """
     docs = com_retry(lambda: app.Documents)
     count = com_retry(lambda: docs.Count)
 
     if doc_name:
-        target = doc_name.lower()
+        target = doc_name.strip().lower()
+        target_norm = target.replace("/", "\\")
+        name_matches: list[tuple[Any, str]] = []
         for idx in range(count):
             candidate = com_retry(lambda i=idx: docs.Item(i))
             name = str(com_retry(lambda c=candidate: c.Name))
@@ -197,8 +206,19 @@ def _select_document(app: Any, doc_name: str | None, launch: bool) -> Any:
                 full_name = str(com_retry(lambda c=candidate: c.FullName))
             except Exception:
                 pass
-            if name.lower() == target or full_name.lower() == target:
+            if full_name and full_name.lower().replace("/", "\\") == target_norm:
                 return candidate
+            if name.lower() == target:
+                name_matches.append((candidate, full_name or name))
+
+        if len(name_matches) == 1:
+            return name_matches[0][0]
+        if len(name_matches) > 1:
+            paths = ", ".join(p for _, p in name_matches)
+            raise CADConnectionError(
+                f"Multiple open documents match '{doc_name}': {paths}. "
+                "Specify the full path with --doc to avoid editing the wrong drawing."
+            )
         raise CADConnectionError(f"Open document not found: {doc_name}")
 
     if count == 0:

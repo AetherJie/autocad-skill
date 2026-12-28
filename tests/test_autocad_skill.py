@@ -308,6 +308,28 @@ class FakePlot:
         return True
 
 
+class FakeLinetype:
+    def __init__(self, name: str) -> None:
+        self.Name = name
+
+
+class FakeLinetypes:
+    def __init__(self) -> None:
+        self._items: list[FakeLinetype] = [FakeLinetype("Continuous")]
+        self.loaded: list[tuple[str, str]] = []
+
+    @property
+    def Count(self) -> int:
+        return len(self._items)
+
+    def Item(self, idx: int) -> FakeLinetype:
+        return self._items[idx]
+
+    def Load(self, name: str, filename: str) -> None:
+        self.loaded.append((name, filename))
+        self._items.append(FakeLinetype(name))
+
+
 class FakeDocument:
     def __init__(self, name: str = "Drawing1.dwg", full_name: str = "C:\\dwg\\Drawing1.dwg") -> None:
         self.Name = name
@@ -315,9 +337,11 @@ class FakeDocument:
         self.Path = "C:\\dwg"
         self.Saved = True
         self.ReadOnly = False
+        self.activated = False
         self._counter = 0
         self._handles: dict[str, FakeEntity] = {}
         self.Layers = FakeLayers()
+        self.Linetypes = FakeLinetypes()
         self.ActiveLayer = self.Layers.Item("0")
         self.Blocks = FakeBlocks()
         self.ModelSpace = FakeSpace(self)
@@ -329,6 +353,9 @@ class FakeDocument:
         self.regens: list[int] = []
         self.closed_args: list[bool] = []
         self.saved_as: list[str] = []
+
+    def Activate(self) -> None:
+        self.activated = True
 
     def _next_handle(self) -> int:
         self._counter += 1
@@ -474,6 +501,22 @@ class TestCOMCore(unittest.TestCase):
         client = FakeCOMClient(active={"AutoCAD.Application": app})
         conn = connect_cad(doc_name="second.dwg", com_client=client)
         self.assertEqual(conn.doc.Name, "Second.dwg")
+
+    def test_select_duplicate_document_name_requires_full_path(self) -> None:
+        d1 = FakeDocument("hook.dwg", "D:\\Downloads\\hook.dwg")
+        d1.ReadOnly = True
+        d2 = FakeDocument("hook.dwg", "C:\\Users\\jie\\Documents\\hook.dwg")
+        app = FakeApp(docs=[d1, d2])
+        client = FakeCOMClient(active={"AutoCAD.Application": app})
+        with self.assertRaises(CADConnectionError) as ctx:
+            connect_cad(doc_name="hook.dwg", com_client=client)
+        self.assertIn("Multiple open documents match", str(ctx.exception))
+        self.assertIn("C:\\Users\\jie\\Documents\\hook.dwg", str(ctx.exception))
+
+        # Full path (even with forward slashes) resolves unambiguously
+        conn = connect_cad(doc_name="C:/Users/jie/Documents/hook.dwg", com_client=client)
+        self.assertFalse(conn.doc.ReadOnly)
+        self.assertEqual(conn.doc.FullName, "C:\\Users\\jie\\Documents\\hook.dwg")
 
     def test_com_retry_recovers_from_call_rejected(self) -> None:
         attempts = {"count": 0}
@@ -691,6 +734,64 @@ class TestAcadOps(unittest.TestCase):
         )
         q = acad_ops.query_entities(self.conn, handles=[circ.Handle])
         self.assertAlmostEqual(q["entities"][0]["length"], 314.159265, places=5)
+
+    def test_linetype_autoload_on_layer_ensure(self) -> None:
+        lyr = acad_ops.layer_ensure(self.conn, "CENTERLINE", linetype="CENTER", color=7)
+        self.assertEqual(lyr["linetype"], "CENTER")
+        self.assertEqual(self.conn.doc.Linetypes.loaded, [("CENTER", "acadiso.lin")])
+
+    def test_text_align_and_dim_styling(self) -> None:
+        t = acad_ops.draw_text(
+            self.conn, "TITLE", (100, 30), height=5.0, align="middle-center", style="GB_TXT"
+        )
+        t_ent = self.conn.doc.HandleToObject(t["handle"])
+        self.assertEqual(t_ent.Alignment, 10)
+        self.assertEqual(t_ent.StyleName, "GB_TXT")
+        self.assertIsNotNone(t_ent.TextAlignmentPoint)
+
+        d = acad_ops.draw_dim(
+            self.conn,
+            "linear",
+            (0, 0),
+            (22, 0),
+            text_pos=(11, 8),
+            text_override="%%C22",
+            text_height=3.5,
+            arrow_size=2.8,
+            precision=0,
+        )
+        d_ent = self.conn.doc.HandleToObject(d["handle"])
+        self.assertEqual(d_ent.TextOverride, "%%C22")
+        self.assertEqual(d_ent.TextHeight, 3.5)
+        self.assertEqual(d_ent.ArrowheadSize, 2.8)
+        self.assertEqual(d_ent.PrimaryUnitsPrecision, 0)
+
+        r = acad_ops.draw_dim(self.conn, "radial", (0, 0), (10, 0), text_pos=(15, 5))
+        r_ent = self.conn.doc.HandleToObject(r["handle"])
+        self.assertIsNotNone(r_ent.TextPosition)
+
+    def test_doc_save_guards_and_activate(self) -> None:
+        # Read-only guard
+        self.conn.doc.ReadOnly = True
+        with self.assertRaises(CADOperationError) as ro_ctx:
+            acad_ops.doc_save(self.conn)
+        self.assertIn("read-only", str(ro_ctx.exception).lower())
+
+        # Unsaved (empty FullName) guard
+        self.conn.doc.ReadOnly = False
+        self.conn.doc.FullName = ""
+        with self.assertRaises(CADOperationError) as unsaved_ctx:
+            acad_ops.doc_save(self.conn)
+        self.assertIn("save-as", str(unsaved_ctx.exception).lower())
+
+        # doc_activate & doc_list read_only reporting
+        self.conn.doc.FullName = "C:\\dwg\\Drawing1.dwg"
+        self.conn.doc.ReadOnly = True
+        listed = acad_ops.doc_list(self.conn)
+        self.assertTrue(listed["documents"][0]["read_only"])
+        activated = acad_ops.doc_activate(self.conn)
+        self.assertTrue(self.conn.doc.activated)
+        self.assertEqual(activated["name"], "Drawing1.dwg")
 
 
 # ---------------------------------------------------------------------------
