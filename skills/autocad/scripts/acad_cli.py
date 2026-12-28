@@ -581,6 +581,34 @@ def _emit(payload: Dict[str, Any], pretty: bool = False) -> None:
         print(json.dumps(payload, ensure_ascii=False))
 
 
+def _hoist_global_flags(argv: Sequence[str]) -> List[str]:
+    """Move global flags before the subcommand so they work in any position."""
+    value_flags = {"--progid", "--doc"}
+    bool_flags = {"--launch", "--no-undo", "--pretty"}
+    hoisted: List[str] = []
+    rest: List[str] = []
+    i = 0
+    items = list(argv)
+    while i < len(items):
+        tok = items[i]
+        if tok == "--":
+            rest.extend(items[i:])
+            break
+        if tok in bool_flags:
+            hoisted.append(tok)
+            i += 1
+        elif tok in value_flags and i + 1 < len(items):
+            hoisted.extend([tok, items[i + 1]])
+            i += 2
+        elif any(tok.startswith(f + "=") for f in value_flags):
+            hoisted.append(tok)
+            i += 1
+        else:
+            rest.append(tok)
+            i += 1
+    return hoisted + rest
+
+
 def main(
     argv: Sequence[str] | None = None,
     conn: CADConnection | None = None,
@@ -588,7 +616,8 @@ def main(
 ) -> int:
     """Entry point for CLI execution. Returns process exit code (0 or 1)."""
     parser = build_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(_hoist_global_flags(raw_argv))
     try:
         active_conn = conn
         if active_conn is None:

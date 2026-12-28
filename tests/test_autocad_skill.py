@@ -648,9 +648,14 @@ class TestAcadOps(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             pdf_path = str(Path(tmp) / "out.pdf")
+            self.conn.doc.vars = {"BACKGROUNDPLOT": 2}
+            self.conn.doc.GetVariable = lambda name: self.conn.doc.vars.get(name)
+            self.conn.doc.SetVariable = lambda name, val: self.conn.doc.vars.__setitem__(name, val)
             exported = acad_ops.doc_export_pdf(self.conn, pdf_path)
             self.assertTrue(Path(exported["output_path"]).exists())
             self.assertEqual(exported["plotter"], "DWG To PDF.pc3")
+            # BACKGROUNDPLOT restored to original value
+            self.assertEqual(self.conn.doc.vars["BACKGROUNDPLOT"], 2)
 
             dwg_path = str(Path(tmp) / "saved.dwg")
             acad_ops.doc_save_as(self.conn, dwg_path)
@@ -680,6 +685,13 @@ class TestAcadOps(unittest.TestCase):
         self.assertEqual(res["succeeded"], 1)
         self.assertEqual(res["failed"], 1)
 
+    def test_circle_circumference_fallback(self) -> None:
+        circ = self.conn.doc.ModelSpace._register(
+            "AcDbCircle", Circumference=314.159265, Area=7853.981634, Radius=50.0
+        )
+        q = acad_ops.query_entities(self.conn, handles=[circ.Handle])
+        self.assertAlmostEqual(q["entities"][0]["length"], 314.159265, places=5)
+
 
 # ---------------------------------------------------------------------------
 # CLI tests
@@ -695,13 +707,13 @@ class TestCLI(unittest.TestCase):
 
     def test_cli_doc_info_and_draw_line(self) -> None:
         conn = make_conn()
-        code, data = self._run_cli(["doc", "info"], conn=conn)
+        code, data = self._run_cli(["doc", "info", "--pretty"], conn=conn)
         self.assertEqual(code, 0)
         self.assertTrue(data["ok"])
         self.assertEqual(data["data"]["name"], "Drawing1.dwg")
 
         code, draw = self._run_cli(
-            ["draw", "line", "--start", "0,0", "--end", "50,0", "--layer", "CLI"],
+            ["draw", "line", "--start", "0,0", "--end", "50,0", "--layer", "CLI", "--no-undo"],
             conn=conn,
         )
         self.assertEqual(code, 0)

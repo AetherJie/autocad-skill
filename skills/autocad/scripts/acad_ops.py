@@ -88,6 +88,11 @@ def _entity_summary(entity: Any) -> Dict[str, Any]:
     }
 
     length = _safe_getattr(entity, "Length", None)
+    if not isinstance(length, (int, float)):
+        # AutoCAD exposes Circumference for AcDbCircle and ArcLength for AcDbArc
+        length = _safe_getattr(entity, "Circumference", None)
+    if not isinstance(length, (int, float)):
+        length = _safe_getattr(entity, "ArcLength", None)
     if isinstance(length, (int, float)):
         info["length"] = round(float(length), 6)
 
@@ -1090,6 +1095,10 @@ def doc_export_pdf(
     for candidate in plotters:
         try:
             com_retry(lambda p=candidate: setattr(layout, "ConfigName", p))
+            try:
+                com_retry(lambda: layout.RefreshPlotDeviceInfo())
+            except Exception:
+                pass
             chosen_plotter = candidate
             break
         except Exception as exc:
@@ -1114,9 +1123,35 @@ def doc_export_pdf(
         pass
 
     plot = com_retry(lambda: conn.doc.Plot)
-    ok = com_retry(lambda: plot.PlotToFile(str(abs_out), chosen_plotter))
+    try:
+        com_retry(lambda: setattr(plot, "QuietErrorMode", True))
+    except Exception:
+        pass
+
+    # Force synchronous plotting when AutoCAD has BACKGROUNDPLOT enabled
+    old_bg_plot = None
+    try:
+        old_bg_plot = com_retry(lambda: conn.doc.GetVariable("BACKGROUNDPLOT"))
+        if old_bg_plot != 0:
+            com_retry(lambda: conn.doc.SetVariable("BACKGROUNDPLOT", 0))
+    except Exception:
+        old_bg_plot = None
+
+    try:
+        ok = com_retry(lambda: plot.PlotToFile(str(abs_out), chosen_plotter))
+    finally:
+        if old_bg_plot is not None and old_bg_plot != 0:
+            try:
+                com_retry(lambda: conn.doc.SetVariable("BACKGROUNDPLOT", old_bg_plot))
+            except Exception:
+                pass
+
     if ok is False:
         raise CADOperationError(f"PlotToFile returned False for '{abs_out}'.")
+    if not abs_out.exists():
+        raise CADOperationError(
+            f"PlotToFile completed but output file was not created: '{abs_out}'."
+        )
 
     return {
         "output_path": str(abs_out),
