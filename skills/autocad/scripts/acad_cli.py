@@ -11,7 +11,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
-from typing import Any, Callable, Dict, List, Sequence
+from typing import Any, Callable, Dict, List, NoReturn, Sequence, Set
 
 try:
     from . import acad_ops
@@ -106,8 +106,19 @@ def _load_batch_payload(args: argparse.Namespace) -> List[Dict[str, Any]]:
     return data
 
 
+class CADArgumentError(AutoCADError):
+    """Raised when CLI arguments fail parsing or validation."""
+
+
+class _JsonArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser that raises :class:`CADArgumentError` instead of printing to stderr."""
+
+    def error(self, message: str) -> NoReturn:
+        raise CADArgumentError(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _JsonArgumentParser(
         prog="acad_cli",
         description="Real-time Windows COM CLI for AutoCAD, ZWCAD, and GstarCAD.",
     )
@@ -606,10 +617,33 @@ def _emit(payload: Dict[str, Any], pretty: bool = False) -> None:
         print(json.dumps(payload, ensure_ascii=False))
 
 
-def _hoist_global_flags(argv: Sequence[str]) -> List[str]:
-    """Move global flags before the subcommand so they work in any position."""
-    value_flags = {"--progid", "--doc"}
-    bool_flags = {"--launch", "--no-undo", "--pretty"}
+def _collect_value_flags(parser: argparse.ArgumentParser) -> Set[str]:
+    """Recursively collect all option strings that take a value across subparsers."""
+    flags: Set[str] = set()
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for subparser in action.choices.values():
+                flags.update(_collect_value_flags(subparser))
+        elif action.option_strings and action.nargs != 0:
+            flags.update(action.option_strings)
+    return flags
+
+
+def _preprocess_argv(
+    argv: Sequence[str],
+    value_flags: Set[str] | None = None,
+) -> List[str]:
+    """Hoist global flags before subcommands and bind leading-dash values cleanly.
+
+    Binding ``--flag -val`` into ``--flag=-val`` prevents ``argparse`` from
+    misinterpreting AutoCAD commands (e.g. ``-PURGE``, ``-LAYER``), negative
+    coordinates, or dash-prefixed text as unknown CLI options, and avoids
+    accidentally hoisting text values such as ``--pretty``.
+    """
+    global_value_flags = {"--progid", "--doc"}
+    global_bool_flags = {"--launch", "--no-undo", "--pretty"}
+    sub_value_flags = (value_flags or set()) - global_value_flags
+
     hoisted: List[str] = []
     rest: List[str] = []
     i = 0
@@ -619,15 +653,26 @@ def _hoist_global_flags(argv: Sequence[str]) -> List[str]:
         if tok == "--":
             rest.extend(items[i:])
             break
-        if tok in bool_flags:
+        if tok in global_bool_flags:
             hoisted.append(tok)
             i += 1
-        elif tok in value_flags and i + 1 < len(items):
-            hoisted.extend([tok, items[i + 1]])
+        elif tok in global_value_flags and i + 1 < len(items):
+            val = items[i + 1]
+            if val.startswith("-"):
+                hoisted.append(f"{tok}={val}")
+            else:
+                hoisted.extend([tok, val])
             i += 2
-        elif any(tok.startswith(f + "=") for f in value_flags):
+        elif any(tok.startswith(f + "=") for f in global_value_flags):
             hoisted.append(tok)
             i += 1
+        elif tok in sub_value_flags and i + 1 < len(items):
+            val = items[i + 1]
+            if val.startswith("-"):
+                rest.append(f"{tok}={val}")
+            else:
+                rest.extend([tok, val])
+            i += 2
         else:
             rest.append(tok)
             i += 1
@@ -642,8 +687,11 @@ def main(
     """Entry point for CLI execution. Returns process exit code (0 or 1)."""
     parser = build_parser()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    args = parser.parse_args(_hoist_global_flags(raw_argv))
+    pretty = "--pretty" in raw_argv
     try:
+        processed = _preprocess_argv(raw_argv, value_flags=_collect_value_flags(parser))
+        args = parser.parse_args(processed)
+        pretty = bool(args.pretty)
         active_conn = conn
         if active_conn is None:
             active_conn = connector(
@@ -652,18 +700,18 @@ def main(
                 doc_name=args.doc,
             )
         data = _dispatch(args, active_conn)
-        _emit({"ok": True, "data": data}, pretty=args.pretty)
+        _emit({"ok": True, "data": data}, pretty=pretty)
         return 0
     except AutoCADError as exc:
         _emit(
             {"ok": False, "error": {"type": type(exc).__name__, "message": str(exc)}},
-            pretty=args.pretty,
+            pretty=pretty,
         )
         return 1
     except Exception as exc:
         _emit(
             {"ok": False, "error": {"type": type(exc).__name__, "message": str(exc)}},
-            pretty=args.pretty,
+            pretty=pretty,
         )
         return 1
 

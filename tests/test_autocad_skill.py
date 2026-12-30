@@ -793,6 +793,38 @@ class TestAcadOps(unittest.TestCase):
         self.assertTrue(self.conn.doc.activated)
         self.assertEqual(activated["name"], "Drawing1.dwg")
 
+    def test_batch_cli_aliases_and_hyphen_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            q_csv = str(Path(tmp) / "alias_q.csv")
+            pdf_out = str(Path(tmp) / "alias_out.pdf")
+            ops = [
+                {"id": "r1", "op": "draw.rect", "c1": [0, 0], "c2": [100, 50], "layer": "W"},
+                {"op": "draw.hatch", "handles": ["$r1"], "pattern": "SOLID"},
+                {"op": "draw.text", "text": "ROOM", "pos": [10, 10], "height": 5},
+                {
+                    "op": "draw.dim",
+                    "type": "linear",
+                    "p1": [0, 0],
+                    "p2": [100, 0],
+                    "text-pos": [50, -10],
+                    "text-override": "%%C100",
+                    "text-height": 3.5,
+                },
+                {"op": "query", "type": "polyline", "csv": q_csv},
+                {"op": "doc.export_pdf", "output": pdf_out},
+            ]
+            res = acad_ops.run_batch(self.conn, ops)
+            self.assertEqual(res["failed"], 0)
+            self.assertEqual(res["succeeded"], 6)
+            self.assertTrue(Path(q_csv).exists())
+            self.assertTrue(Path(pdf_out).exists())
+
+        with self.assertRaises(CADOperationError):
+            acad_ops.run_batch(
+                self.conn,
+                [{"op": "draw.rect", "c1": [0, 0], "corner1": [1, 1], "c2": [10, 10]}],
+            )
+
 
 # ---------------------------------------------------------------------------
 # CLI tests
@@ -838,6 +870,41 @@ class TestCLI(unittest.TestCase):
         self.assertTrue(data["ok"])
         self.assertEqual(data["data"]["failed"], 0)
 
+    def test_cli_leading_dash_values_and_text_not_hoisted(self) -> None:
+        conn = make_conn()
+        code, res = self._run_cli(["cmd", "--command", "-PURGE A * N"], conn=conn)
+        self.assertEqual(code, 0)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["data"]["sent"], "-PURGE A * N\n")
+
+        code, txt = self._run_cli(
+            ["draw", "text", "--text", "--pretty", "--pos", "-10,-20"],
+            conn=conn,
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(txt["ok"])
+        self.assertEqual(txt["data"]["text"], "--pretty")
+
+        code, line = self._run_cli(
+            ["draw", "line", "--start", "-10,20", "--end", "-30,-40"],
+            conn=conn,
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(line["ok"])
+
+    def test_cli_argument_errors_return_json(self) -> None:
+        conn = make_conn()
+        code, missing = self._run_cli(["draw", "line", "--start", "0,0"], conn=conn)
+        self.assertEqual(code, 1)
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["error"]["type"], "CADArgumentError")
+        self.assertIn("--end", missing["error"]["message"])
+
+        code, unknown = self._run_cli(["doc", "info", "--bogus-flag"], conn=conn)
+        self.assertEqual(code, 1)
+        self.assertFalse(unknown["ok"])
+        self.assertEqual(unknown["error"]["type"], "CADArgumentError")
+
 
 # ---------------------------------------------------------------------------
 # Repository metadata & skill integrity tests
@@ -862,6 +929,11 @@ class TestSkillIntegrity(unittest.TestCase):
         for match in re.finditer(r"\]\((\./[^)]+)\)", text):
             target = (skill_path.parent / match.group(1)).resolve()
             self.assertTrue(target.exists(), f"Broken relative link in SKILL.md: {match.group(1)}")
+
+        # Skill docs must not hardcode repo-root paths that break when installed externally
+        self.assertNotIn("skills/autocad/scripts/acad_cli.py", text)
+        cmds_text = (REPO_ROOT / "skills" / "autocad" / "references" / "commands.md").read_text(encoding="utf-8")
+        self.assertNotIn("skills/autocad/scripts/acad_cli.py", cmds_text)
 
     def test_sample_batch_json_valid(self) -> None:
         sample = REPO_ROOT / "skills" / "autocad" / "examples" / "floor_plan_batch.json"

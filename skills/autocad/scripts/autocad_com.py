@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 import time
 from typing import Any, Callable, Iterator, Sequence, Tuple, TypeVar
 
@@ -45,9 +46,10 @@ def _load_com() -> Tuple[Any, Any]:
         import pythoncom  # type: ignore[import-not-found]
         import win32com.client  # type: ignore[import-not-found]
     except ImportError as exc:
+        req_path = Path(__file__).resolve().with_name("requirements.txt")
         raise CADConnectionError(
             "pywin32 is required on Windows to control AutoCAD via COM. "
-            "Install it with: pip install -r skills/autocad/scripts/requirements.txt"
+            f'Install it with: pip install "pywin32>=306" (or: pip install -r "{req_path}")'
         ) from exc
     return win32com.client, pythoncom
 

@@ -1313,6 +1313,45 @@ _BATCH_DISPATCH: Dict[str, Callable[..., Dict[str, Any]]] = {
 }
 
 
+_BATCH_PARAM_ALIASES: Dict[str, Dict[str, str]] = {
+    "draw.rect": {"c1": "corner1", "c2": "corner2"},
+    "draw.text": {"pos": "position"},
+    "draw.mtext": {"pos": "position"},
+    "draw.hatch": {"handles": "boundary_handles"},
+    "draw.dim": {"type": "dim_type"},
+    "query": {"type": "entity_type", "csv": "csv_path"},
+    "stats": {"type": "entity_type", "csv": "csv_path"},
+    "modify": {"type": "entity_type"},
+    "block.insert": {"pos": "position"},
+    "block.bom": {"csv": "csv_path"},
+    "doc.export_pdf": {"output": "output_path"},
+    "doc.zoom": {"min": "min_pt", "max": "max_pt"},
+}
+
+
+def _normalize_batch_kwargs(op_name: str, raw_kwargs: Mapping[str, Any]) -> Dict[str, Any]:
+    """Normalize hyphenated keys and CLI-style aliases to canonical Python kwargs."""
+    normalized: Dict[str, Any] = {}
+    for k, v in raw_kwargs.items():
+        key = str(k).replace("-", "_")
+        if key in normalized:
+            raise CADOperationError(
+                f"Duplicate parameter '{key}' in batch op '{op_name}'."
+            )
+        normalized[key] = v
+
+    aliases = _BATCH_PARAM_ALIASES.get(op_name)
+    if aliases:
+        for alias, canonical in aliases.items():
+            if alias in normalized:
+                if canonical in normalized:
+                    raise CADOperationError(
+                        f"Conflicting parameters '{alias}' and '{canonical}' in batch op '{op_name}'."
+                    )
+                normalized[canonical] = normalized.pop(alias)
+    return normalized
+
+
 def run_batch(
     conn: CADConnection,
     operations: Sequence[Mapping[str, Any]],
@@ -1353,13 +1392,13 @@ def run_batch(
                 results.append({"index": idx, "op": op_name, "ok": False, "error": err_msg})
                 continue
 
-            kwargs = {
-                k: _resolve_refs(v, refs)
-                for k, v in raw_step.items()
-                if k not in ("op", "id")
-            }
-
             try:
+                raw_kwargs = {
+                    k: _resolve_refs(v, refs)
+                    for k, v in raw_step.items()
+                    if k not in ("op", "id")
+                }
+                kwargs = _normalize_batch_kwargs(op_name, raw_kwargs)
                 data = fn(conn, **kwargs)
                 if isinstance(data, Mapping) and data.get("handle"):
                     handle = str(data["handle"])

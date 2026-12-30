@@ -27,14 +27,17 @@ Automate a live 2D CAD session on Windows through the bundled Python CLI
 
 - **OS**: Windows with Autodesk AutoCAD, ZWCAD, or GstarCAD installed.
 - **Python**: 64-bit Python 3.9+ (must match CAD bitness).
-- **Dependency**: `pip install -r skills/autocad/scripts/requirements.txt`
-  (`pywin32>=306`).
+- **Dependency**: `pip install "pywin32>=306"` (or `pip install -r "<path/to/this/skill>/scripts/requirements.txt"`).
+
+> **Script path note**: All commands below invoke `<path/to/this/skill>/scripts/acad_cli.py`,
+> resolved relative to the directory containing this `SKILL.md` file (not your
+> project's current working directory).
 
 ## Standard Workflow
 
 1. **Check the live connection first** (before making any edits):
    ```powershell
-   python skills/autocad/scripts/acad_cli.py doc info --pretty
+   python "<path/to/this/skill>/scripts/acad_cli.py" doc info --pretty
    ```
    Pass `--progid ZWCAD.Application` (or `GCAD.Application` /
    `GstarCAD.Application`) to target a specific CAD product, or `--launch`
@@ -51,7 +54,7 @@ Automate a live 2D CAD session on Windows through the bundled Python CLI
 
 ## Command Cheatsheet
 
-Run commands via `python skills/autocad/scripts/acad_cli.py [GLOBAL_FLAGS] <group> ...`:
+Run commands via `python "<path/to/this/skill>/scripts/acad_cli.py" [GLOBAL_FLAGS] <group> ...`:
 
 - **Document & View**: `doc info`, `doc list`, `doc activate`, `doc new`, `doc open`,
   `doc save`, `doc save-as`, `doc close`, `doc zoom --mode extents`,

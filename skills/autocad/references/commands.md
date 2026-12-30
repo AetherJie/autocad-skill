@@ -1,9 +1,9 @@
 # CLI & Batch JSON Reference
 
-All commands are invoked through:
+All commands are invoked relative to the directory containing `SKILL.md`:
 
 ```powershell
-python skills/autocad/scripts/acad_cli.py [GLOBAL_FLAGS] <group> [action] [options]
+python "<path/to/this/skill>/scripts/acad_cli.py" [GLOBAL_FLAGS] <group> [action] [options]
 ```
 
 ## Global Flags
@@ -121,10 +121,27 @@ Execute a JSON array of operations inside a single UndoMark:
 ```powershell
 batch --file plan.json [--continue-on-error]
 batch --json '[{"op": "draw.line", "start": [0,0], "end": [100,0]}]'
-Get-Content plan.json | python skills/autocad/scripts/acad_cli.py batch --file -
+Get-Content plan.json | python "<path/to/this/skill>/scripts/acad_cli.py" batch --file -
 ```
 
 Supported `op` values: `draw.line`, `draw.polyline`, `draw.rect`, `draw.circle`, `draw.arc`, `draw.text`, `draw.mtext`, `draw.hatch`, `draw.dim`, `layer.list`, `layer.ensure`, `layer.set_current`, `layer.update`, `query`, `stats`, `modify`, `block.list`, `block.insert`, `block.attrs`, `block.set_attr`, `block.bom`, `doc.info`, `doc.list`, `doc.activate`, `doc.new`, `doc.open`, `doc.save`, `doc.save_as`, `doc.close`, `doc.zoom`, `doc.regen`, `doc.export_pdf`, `cmd.send`.
+
+#### Batch Field Aliases
+
+Hyphenated keys (such as `text-override` or `start-angle`) are normalized to
+snake_case automatically. Both canonical Python parameter names and CLI
+shorthand aliases are accepted:
+
+| Operation | Canonical Parameter | Accepted CLI Alias |
+| :--- | :--- | :--- |
+| `draw.rect` | `corner1`, `corner2` | `c1`, `c2` |
+| `draw.text`, `draw.mtext`, `block.insert` | `position` | `pos` |
+| `draw.hatch` | `boundary_handles` | `handles` |
+| `draw.dim` | `dim_type` | `type` |
+| `query`, `stats`, `modify` | `entity_type`, `csv_path` | `type`, `csv` |
+| `block.bom` | `csv_path` | `csv` |
+| `doc.export_pdf` | `output_path` | `output` |
+| `doc.zoom` | `min_pt`, `max_pt` | `min`, `max` |
 
 #### Handle References (`$ref`)
 
